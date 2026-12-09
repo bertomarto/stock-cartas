@@ -1,7 +1,9 @@
 // Stock Cartas: guarda la app en la tablet para que funcione sin internet.
 // Sube el número de versión cada vez que cambie index.html.
-const CACHE = 'stockcartas-v7';
-const FILES = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
+const CACHE = 'stockcartas-v8';
+const FILES = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png',
+  './cartas-pk.json', './cartas-op.json',
+  './ocr/tesseract.min.js', './ocr/worker.min.js', './ocr/tesseract-core-simd-lstm.wasm.js', './ocr/eng.traineddata'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))));

@@ -176,6 +176,12 @@ dialog::backdrop{background:rgba(15,23,42,.45);backdrop-filter:blur(3px)}
 #toast.err{background:#b42318}
 .loteitem{display:grid;grid-template-columns:1fr auto auto;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
 .loteitem select{width:auto;min-height:40px}
+.sugs{grid-column:1/-1;display:grid;gap:6px;max-height:380px;overflow:auto}
+.sug{display:grid;grid-template-columns:44px 1fr auto;gap:12px;align-items:center;width:100%;padding:6px 10px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);font:inherit;text-align:left;cursor:pointer;box-shadow:var(--sh)}
+.sug:hover{border-color:var(--accent)}
+.sug img{width:44px;height:61px;object-fit:cover;border-radius:5px;background:var(--chip)}
+.sug .nm{font-size:15px}
+#ocrst{flex-basis:100%;display:flex;align-items:center;gap:8px;color:var(--accent);font-weight:600}
 .i-inv{--m:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='3' width='7' height='9' rx='1.5'/%3E%3Crect x='14' y='3' width='7' height='5' rx='1.5'/%3E%3Crect x='14' y='12' width='7' height='9' rx='1.5'/%3E%3Crect x='3' y='16' width='7' height='5' rx='1.5'/%3E%3C/svg%3E")}
 .i-plus{--m:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 5v14M5 12h14'/%3E%3C/svg%3E")}
 .i-movs{--m:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 3h12v18l-3-2-3 2-3-2-3 2z'/%3E%3Cpath d='M9 8h6M9 12h6M9 16h3'/%3E%3C/svg%3E")}
@@ -510,6 +516,81 @@ async function compressImage(file,max=700,q=.75){
 const dupKey=i=>norm([i.juego,i.nombre,i.coleccion,i.numero,i.idioma,i.variante||'Normal',i.gradeada?('G'+i.empresa+i.nota):i.estado].join('|'));
 const findDup=d=>{const k=dupKey(d);return [...S.items.values()].find(i=>dupKey(i)===k)};
 
+/* ---------- Base de cartas (funciona sin internet) ---------- */
+// cartas-pk.json (TCGdex) y cartas-op.json (OPTCG API) van dentro de la app; se generan con build_cartas.py
+const CDB={};
+async function cargarDB(j){
+  const k=j==='One Piece'?'op':'pk';if(CDB[k])return CDB[k];
+  const d=await (await fetch(`cartas-${k}.json`)).json();let L;
+  const ord={};Object.keys(d.s||{}).forEach((x,n)=>ord[x]=n);
+  if(k==='pk')L=d.c.map(([s,l,n,es])=>{const st=d.s[s]||[s,0,''];return{k,o:ord[s]||0,id:s+'-'+l,set:s,setName:st[0],local:l,num:l+(st[1]?'/'+st[1]:''),name:n,es:es||'',
+    img:st[2]?`${st[2]}/${l}/low.webp`:'',big:st[2]?`${st[2]}/${l}/high.jpg`:'',pair:(parseInt(l,10)||0)+'/'+st[1],hay:norm(`${n} ${es||''} ${st[0]} ${l}/${st[1]} ${s}`)}});
+  else L=d.c.map(([code,name,rar,setName,img],n)=>({k,o:n,id:code+'|'+img,code,num:code,name:name.replace(/\s*\(.*$/,'').trim(),full:name,tags:(name.match(/\(([^)]*)\)/g)||[]).join(' ').replace(/[()]/g,''),
+    rar,setName,img:d.img+img+'.jpg',hay:norm(`${name} ${code} ${setName} ${rar}`)}));
+  return CDB[k]=L;
+}
+function buscarDB(L,q,max=12){
+  const t=norm(q).split(/\s+/).filter(Boolean);if(!t.length)return [];const r=[],tj=t.join(' ');
+  for(let n=L.length-1;n>=0;n--){const c=L[n];if(!t.every(w=>c.hay.includes(w)))continue;
+    const nm=norm(c.name),ne=norm(c.es);const sw=w=>w.split(/[^a-z0-9]+/).some(x=>x.startsWith(t[0]));r.push([(nm===tj||ne===tj?4:0)+(sw(nm)||sw(ne)?2:0),n,c])}
+  r.sort((a,b)=>b[0]-a[0]||(a[2].full||'').length-(b[2].full||'').length||b[2].o-a[2].o);return r.slice(0,max).map(x=>x[2]);
+}
+const varOP=c=>/parallel|alternate/i.test(c.tags)?'Parallel / Alt Art':/manga/i.test(c.tags)?'Manga':/\bSP\b|SPR/.test(c.tags)?'SP':({L:'Leader',SR:'Super Rare',SEC:'Secret Rare',P:'Promo'})[c.rar]||'Normal';
+function sugHTML(c,k){
+  return `<button type="button" class="sug" data-s="${k}"><img src="${esc(c.img)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">
+    <span class="mid"><span class="nm">${esc(c.k==='op'?c.full:c.name)}${c.es&&c.es!==c.name?` <span class="muted small">· ${esc(c.es)}</span>`:''}</span>
+    <span class="muted small" style="display:block">${esc(c.setName)} · ${esc(c.num)}${c.rar?' · '+esc(c.rar):''}</span></span><span class="b c-g">Elegir</span></button>`;
+}
+/* ---------- Reconocer la carta en la foto (lector de texto, sin internet) ---------- */
+let OCRW=null;
+async function ocrWorker(){
+  if(OCRW)return OCRW;
+  if(!window.Tesseract)await new Promise((r,j)=>{const s=document.createElement('script');s.src='ocr/tesseract.min.js';s.onload=r;s.onerror=()=>j(new Error('no se pudo cargar el lector'));document.head.appendChild(s)});
+  return OCRW=await Tesseract.createWorker('eng',1,{workerPath:'ocr/worker.min.js',corePath:'ocr/',langPath:'ocr/',gzip:false});
+}
+async function leerCarta(blob){
+  const bm=await createImageBitmap(blob);const sc=Math.min(2.5,1600/Math.max(bm.width,bm.height));
+  const c=document.createElement('canvas');c.width=Math.round(bm.width*sc);c.height=Math.round(bm.height*sc);c.getContext('2d').drawImage(bm,0,0,c.width,c.height);
+  const strip=(y0,y1,k)=>{const s=document.createElement('canvas'),a=Math.round(c.height*y0),h=Math.round(c.height*(y1-y0));s.width=Math.round(c.width*k);s.height=Math.round(h*k);
+    const x=s.getContext('2d');x.filter='grayscale(1) contrast(1.4)';x.drawImage(c,0,a,c.width,h,0,0,s.width,s.height);return s};
+  const W=await ocrWorker();
+  const top=(await W.recognize(strip(0,.32,1.4))).data.text;     // arriba: nombre de las Pokémon
+  const bot=(await W.recognize(strip(.68,1,2))).data.text;       // abajo: número (Pokémon) y nombre + código (One Piece)
+  return{top,bot};
+}
+const wordsOf=s=>norm(s).split(/[^a-z0-9]+/).filter(w=>w.length>=3&&!/^\d+$/.test(w));
+const OCR_STOP=new Set('the and from evolves stage basic pokemon trainer ability rule prize cards your opponent when this that with knocked takes damage attack weakness resistance retreat character leader event counter power life cost play turn card deck hand trash until give illus nintendo creatures game freak'.split(' '));
+function lev(a,b,max){if(Math.abs(a.length-b.length)>max)return max+1;let p=Array.from({length:b.length+1},(_,i)=>i);
+  for(let i=1;i<=a.length;i++){const q=[i];let mn=i;for(let j=1;j<=b.length;j++){q[j]=Math.min(p[j]+1,q[j-1]+1,p[j-1]+(a[i-1]===b[j-1]?0:1));if(q[j]<mn)mn=q[j]}if(mn>max)return max+1;p=q}return p[b.length]}
+function nameIndex(L,k){
+  if(CDB[k+'W'])return CDB[k+'W'];const m=new Map();
+  L.forEach((c,n)=>{const a=wordsOf(c.name),b=c.es?wordsOf(c.es):[];c.nw=a.length||1;c.nwe=b.length||1;new Set([...a,...b]).forEach(w=>{let v=m.get(w);if(!v)m.set(w,v=[]);v.push(n)})});
+  return CDB[k+'W']=m;
+}
+function identificar(R,L,j){
+  const k=j==='One Piece'?'op':'pk',idx=nameIndex(L,k),txt=j==='One Piece'?R.bot:R.top;
+  const ow=[...new Set(wordsOf(txt).filter(w=>!OCR_STOP.has(w)))];
+  const hits=new Map();   // carta -> palabras de su nombre encontradas
+  for(const o of ow)for(const [w,cards] of idx){
+    if(Math.abs(w.length-o.length)>3&&!(w.length>=5&&o.startsWith(w)))continue;
+    if(o.length<4&&o!==w)continue;
+    const d=w.length>=5&&o.startsWith(w)?0:lev(o,w,3);
+    if(d===0||(d===1&&w.length>=5)||(d===2&&w.length>=7)||(d===3&&w.length>=9))cards.forEach(n=>{let s=hits.get(n);if(!s)hits.set(n,s=new Set());s.add(w)});
+  }
+  const all=(R.top+'\n'+R.bot),out=[];
+  if(j==='One Piece'){
+    const codes=new Set();(all.toUpperCase().replace(/\s+/g,'').match(/(?:[O0]P|[S5]T|EB|PRB)[0-9O]{2}-?[0-9O]{3}/g)||[]).forEach(m=>{const p=m.match(/^([A-Z0-9]+?)([0-9O]{2})-?([0-9O]{3})$/);if(p)codes.add(p[1].replace(/^0P/,'OP').replace(/^5T/,'ST')+p[2].replace(/O/g,'0')+'-'+p[3].replace(/O/g,'0'))});
+    L.forEach((c,n)=>{const h=hits.get(n),ns=h?Math.min(6,6*h.size/c.nw):0,s=ns+(codes.has(c.code)?(ns?8:5):0);if(s>=4)out.push([s,c])});
+  }else{
+    const cnt=new Map();L.forEach(c=>cnt.set(c.pair,(cnt.get(c.pair)||0)+1));const valid=cnt,pairs=new Set(),t2=R.bot.replace(/[|\\lI]/g,'/').replace(/\s+/g,'');
+    (t2.match(/\d{1,3}\/\d{2,3}/g)||[]).forEach(m=>{const [a,b]=m.split('/');const p=parseInt(a,10)+'/'+parseInt(b,10);if(valid.has(p))pairs.add(p)});
+    (t2.match(/\d{5,8}/g)||[]).forEach(r=>{for(let i=1;i<=3;i++)for(const bl of [2,3]){const a=r.slice(0,i),b=r.slice(i+1,i+1+bl);if(b.length!==bl)continue;const p=parseInt(a,10)+'/'+parseInt(b,10);if(valid.has(p))pairs.add(p)}});
+    L.forEach((c,n)=>{const h=hits.get(n);let ns=0;if(h){const a=wordsOf(c.name).filter(w=>h.has(w)).length/c.nw,b=c.es?wordsOf(c.es).filter(w=>h.has(w)).length/c.nwe:0;ns=6*Math.max(a,b)}
+      const s=ns+(pairs.has(c.pair)?(ns?8:cnt.get(c.pair)<=2?5:2):0);if(s>=4)out.push([s,c])});
+  }
+  return out;
+}
+
 function formCarta(id,modo){
   const ed=id?S.items.get(id):null;
   if(id&&!ed){go('inv');return}
@@ -522,11 +603,12 @@ function formCarta(id,modo){
     <div class="fototop"><div id="fprev">${foto?`<img class="thumb big" src="${foto}">`:ph}</div>
       <div class="actions"><label class="btn" for="fcam"><i class="i i-camera"></i> Hacer foto</label><input type="file" id="fcam" accept="image/*" capture="environment" hidden>
       <label class="btn" for="fgal"><i class="i i-image"></i> Galería</label><input type="file" id="fgal" accept="image/*" hidden>
-      <button type="button" class="btn" id="fdel" ${foto?'':'hidden'}>Quitar foto</button></div></div>
+      <button type="button" class="btn" id="fid" ${foto?'':'hidden'}><i class="i i-search"></i> Identificar</button><button type="button" class="btn" id="fdel" ${foto?'':'hidden'}>Quitar foto</button></div><div id="ocrst" class="small" hidden></div></div>
     <div class="lbl">Juego</div>
     <div class="seg pick juego" id="segJuego">${segBtns(JUEGOS,i.juego)}</div>
     <div class="grid">
-      <label class="span2">Nombre de la carta *<input name="nombre" list="dl-nom" value="${esc(i.nombre)}" placeholder="${EJEMPLOS[i.juego][0]}" enterkeyhint="next"></label>
+      <label class="span2">Nombre de la carta *<input name="nombre" value="${esc(i.nombre)}" placeholder="${EJEMPLOS[i.juego][0]} (o nº: 199/165, OP01-120)" enterkeyhint="search"></label>
+      <div id="sugs" class="sugs" hidden></div>
       <label>Colección / set<input name="coleccion" list="dl-col" value="${esc(i.coleccion)}" placeholder="${EJEMPLOS[i.juego][1]}"></label>
       <label>Número<input name="numero" value="${esc(i.numero)}" placeholder="${EJEMPLOS[i.juego][2]}"></label>
       <label>Idioma<select name="idioma">${opts(IDIOMAS,i.idioma)}</select></label>
@@ -564,10 +646,11 @@ function formCarta(id,modo){
     </div>
   </form>`;
   const f=$('#fc');
-  const setFoto=async file=>{if(!file)return;try{foto=await compressImage(file);$('#fprev').innerHTML=`<img class="thumb big" src="${foto}">`;$('#fdel').hidden=false}catch(err){toast('No se pudo leer la foto','err')}};
+  let lastBlob=null;
+  const setFoto=async file=>{if(!file)return;try{foto=await compressImage(file);$('#fprev').innerHTML=`<img class="thumb big" src="${foto}">`;$('#fdel').hidden=false;$('#fid').hidden=false;lastBlob=file;if(!f.elements.nombre.value.trim())runId()}catch(err){toast('No se pudo leer la foto','err')}};
   $('#fcam').onchange=e=>setFoto(e.target.files[0]);
   $('#fgal').onchange=e=>setFoto(e.target.files[0]);
-  $('#fdel').onclick=()=>{foto='';$('#fprev').innerHTML=ph;$('#fdel').hidden=true};
+  $('#fdel').onclick=()=>{foto='';lastBlob=null;$('#fprev').innerHTML=ph;$('#fdel').hidden=true;$('#fid').hidden=true;$('#ocrst').hidden=true};
   $('#segJuego').addEventListener('pick',e=>{const j=e.detail,x=EJEMPLOS[j];f.elements.nombre.placeholder=x[0];f.elements.coleccion.placeholder=x[1];f.elements.numero.placeholder=x[2];f.elements.variante.setAttribute('list',varList(j))});
   let tcgSel=null;
   const mkt=()=>{const m=parseMoney(f.elements.precioMercado.value),c=parseMoney(f.elements.costeUnit.value),v=parseMoney(f.elements.precioVenta.value);
@@ -586,6 +669,47 @@ function formCarta(id,modo){
     $$('#mktInfo [data-pp]').forEach(b=>b.onclick=()=>{f.elements.precioVenta.value=moneyIn(Math.round(m*b.dataset.pp/100));mkt()})};
   ['precioMercado','costeUnit','precioVenta','nombre'].forEach(n=>f.elements[n].addEventListener('input',mkt));
   $('#segJuego').addEventListener('pick',mkt);mkt();
+  const pickDB=async c=>{
+    const E=f.elements,g=c.k==='op'?'One Piece':'Pokémon';$('#sugs').hidden=true;
+    if((segVal('#segJuego')||'Pokémon')!==g){const b=$(`#segJuego [data-v="${g}"]`);if(b)b.click()}
+    if(c.k==='op'){E.nombre.value=c.name;E.coleccion.value=c.code.split('-')[0];E.numero.value=c.code;E.variante.value=varOP(c);mkt();return}
+    E.nombre.value=E.idioma.value==='ES'&&c.es?c.es:c.name;E.coleccion.value=c.setName;E.numero.value=c.num;tcgSel={id:c.id,eur:null,datos:null};mkt();
+    if(!foto&&c.big)fetch(c.big).then(r=>r.ok?r.blob():null).then(b=>b&&compressImage(b)).then(d=>{if(d&&!foto){foto=d;$('#fprev').innerHTML=`<img class="thumb big" src="${foto}">`;$('#fdel').hidden=false}}).catch(()=>{});
+    try{const card=await tcgGet('en/cards/'+encodeURIComponent(c.id)),pr=precioTCG(card,E.variante.value);
+      if(!pr||!tcgSel||tcgSel.id!==c.id)return;
+      tcgSel={id:c.id,eur:pr.eur,datos:{trend:pr.trend,avg30:pr.avg30,low:pr.low,updated:pr.updated}};
+      if(!parseMoney(E.precioMercado.value)){E.precioMercado.value=moneyIn(pr.eur);if(!parseMoney(E.precioVenta.value))E.precioVenta.value=moneyIn(Math.round(pr.eur*POL().def/100));toast(`Precio de mercado: ${eur(pr.eur)}`)}
+      else toast(`Cardmarket dice ${eur(pr.eur)} (he dejado tu precio)`);
+      mkt()}catch(e){}
+  };
+  let sugT=null,sugL=[];
+  f.elements.nombre.addEventListener('input',()=>{clearTimeout(sugT);sugT=setTimeout(async()=>{
+    const q=f.elements.nombre.value.trim(),box=$('#sugs');if(!box)return;
+    if(q.length<2){box.hidden=true;return}
+    try{sugL=buscarDB(await cargarDB(segVal('#segJuego')||'Pokémon'),q)}catch(e){sugL=[]}
+    box.innerHTML=sugL.map(sugHTML).join('');box.hidden=!sugL.length},150)});
+  $('#sugs').onclick=e=>{const b=e.target.closest('[data-s]');if(b)pickDB(sugL[+b.dataset.s])};
+  f.elements.nombre.addEventListener('keydown',e=>{if(e.key==='Escape')$('#sugs').hidden=true});
+  const runId=async()=>{
+    const st=$('#ocrst');let src=lastBlob;
+    try{if(!src&&foto)src=await (await fetch(foto)).blob()}catch(e){}
+    if(!src)return;
+    st.hidden=false;st.innerHTML=`<i class="i i-search"></i> Leyendo la carta…${OCRW?'':' (la primera vez tarda un poco más)'}`;$('#fid').disabled=true;
+    try{
+      const [txt,P,O]=await Promise.all([leerCarta(src),cargarDB('Pokémon'),cargarDB('One Piece')]);
+      const j=segVal('#segJuego')||'Pokémon',bonus=(r,g)=>r.map(([s,c])=>[s+(g===j?1:0),c]);
+      const res=[...bonus(identificar(txt,P,'Pokémon'),'Pokémon'),...bonus(identificar(txt,O,'One Piece'),'One Piece')].sort((a,b)=>b[0]-a[0]||b[1].o-a[1].o).slice(0,10).map(x=>x[1]);
+      if(!$('#ocrst'))return;
+      if(!res.length){st.innerHTML='No la he reconocido. Escribe el nombre o el número y elígela de la lista.';return}
+      st.hidden=true;
+      const guess=res[0].name;
+      modal('<i class="i i-search"></i> ¿Es alguna de estas?',`<p class="small muted" style="margin-top:0">Es lo que he leído en la foto. Toca la correcta:</p><div class="sugs" id="idres">${res.map(sugHTML).join('')}</div>`,[['Cancelar','',closeModal],[`<i class="i i-search"></i> Ver todas las «${esc(guess)}»`,'pri',()=>{closeModal();const E=f.elements;E.nombre.value=guess;E.nombre.dispatchEvent(new Event('input'));E.nombre.focus();toast('Añade el número para afinar (ej. 199)')}]]);
+      $('#idres').onclick=e=>{const b=e.target.closest('[data-s]');if(!b)return;const c=res[+b.dataset.s];closeModal();pickDB(c)};
+    }catch(err){st.textContent='No se pudo leer la foto ('+err.message+').'}
+    finally{if($('#fid'))$('#fid').disabled=false}
+  };
+  $('#fid').onclick=runId;
+
   f.elements.gradeada.onchange=e=>{$('#gradeBox').hidden=!e.target.checked};
   if($('#segOrigen'))$('#segOrigen').addEventListener('pick',e=>{$('#compraBox').hidden=e.detail!=='compra'});
   $('#fcancel').onclick=()=>modo?go(modo):ed?history.back():go('inv');
